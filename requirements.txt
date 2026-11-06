@@ -1,0 +1,2 @@
+Django>=6.0,<6.1
+django-unfold>=0.110,<0.111

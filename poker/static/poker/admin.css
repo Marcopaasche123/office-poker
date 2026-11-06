@@ -1,0 +1,62 @@
+/* Office Poker – small additions on top of Unfold */
+
+.num-pos { color: #15803d; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num-neg { color: #b91c1c; font-weight: 600; font-variant-numeric: tabular-nums; }
+.num-zero { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.dark .num-pos { color: #4ade80; }
+.dark .num-neg { color: #f87171; }
+
+/* Session results summary: use the full width instead of an empty label column */
+.field-line:has(.poker-stats) > div:first-child { display: none; }
+.readonly:has(.poker-stats) { max-width: none; }
+.poker-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+.poker-stat {
+  border: 1px solid var(--color-base-200);
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--color-base-50);
+}
+.dark .poker-stat {
+  border-color: var(--color-base-800);
+  background: color-mix(in oklab, var(--color-base-900) 60%, transparent);
+}
+.poker-stat-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  color: var(--color-base-500);
+  margin-bottom: 4px;
+}
+.poker-stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--color-base-900);
+}
+.dark .poker-stat-value { color: var(--color-base-100); }
+
+/* Dashboard */
+.poker-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.poker-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.poker-kpi-sub { color: var(--color-base-500); font-size: 13px; margin-top: 4px; }
+.poker-empty { color: var(--color-base-500); padding: 8px 0; }
+
+/* Keep numbers, names and hours on one line in list tables (the table scrolls sideways instead) */
+#result_list tbody :is(td, th),
+#result_list tbody :is(td, th) :is(strong, p) { white-space: nowrap; }

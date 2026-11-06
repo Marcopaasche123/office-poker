@@ -1,0 +1,44 @@
+{% extends "admin/base.html" %}
+{% load i18n unfold %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | {{ site_title|default:_('Django site admin') }}{% endblock %}
+
+{% block branding %}
+    {% include "unfold/helpers/site_branding.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="poker-kpis">
+    {% for kpi in kpis %}
+        {% component "unfold/components/card.html" %}
+            {% component "unfold/components/text.html" %}{{ kpi.title }}{% endcomponent %}
+            {% component "unfold/components/title.html" %}{{ kpi.value }}{% endcomponent %}
+            <div class="poker-kpi-sub">{{ kpi.sub }}</div>
+        {% endcomponent %}
+    {% endfor %}
+</div>
+
+<div class="poker-grid-2">
+    {% component "unfold/components/card.html" with title="Leaderboard" %}
+        {% if leaderboard.rows %}
+            {% component "unfold/components/table.html" with table=leaderboard card_included=1 striped=1 %}{% endcomponent %}
+        {% else %}
+            <p class="poker-empty">No results yet — add a session to get started.</p>
+        {% endif %}
+    {% endcomponent %}
+
+    {% component "unfold/components/card.html" with title="Recent sessions" %}
+        {% if recent_sessions.rows %}
+            {% component "unfold/components/table.html" with table=recent_sessions card_included=1 striped=1 %}{% endcomponent %}
+        {% else %}
+            <p class="poker-empty">No sessions yet.</p>
+        {% endif %}
+    {% endcomponent %}
+</div>
+
+{% if has_chart %}
+    {% component "unfold/components/card.html" with title="Lifetime net by player" %}
+        {% component "unfold/components/chart/bar.html" with data=net_chart height=280 %}{% endcomponent %}
+    {% endcomponent %}
+{% endif %}
+{% endblock %}

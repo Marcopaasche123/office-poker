@@ -27,7 +27,12 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", 'django-insecure-ggd6k#7ib+^2+n
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+# This PC's Wi-Fi addresses, so phones on the same network can open it:
+#   192.168.1.43 (Livebox Wi-Fi), 10.5.10.31 (the other Wi-Fi network).
+# If the PC gets a new IP, add it here or via DJANGO_ALLOWED_HOSTS (comma-separated).
+ALLOWED_HOSTS = ["localhost", "127.0.0.1", "192.168.1.43", "10.5.10.31"] + [
+    h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()
+]
 
 
 # Application definition

@@ -20,19 +20,45 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-# Set DJANGO_SECRET_KEY in any real deployment; the default is for local development only.
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", 'django-insecure-ggd6k#7ib+^2+n8j_gdk737cmnc+oipl3$_m8l2*5_amu&d4_$')
+def _env_bool(name, default):
+    return os.environ.get(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _lan_addresses():
+    """This machine's LAN IPs, so phones on the same Wi-Fi can open the app in dev."""
+    import socket
+
+    ips = set()
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))  # UDP connect sends no packets; it only picks a route
+            ips.add(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        ips.update(socket.gethostbyname_ex(socket.gethostname())[2])
+    except OSError:
+        pass
+    return sorted(ip for ip in ips if not ip.startswith("127."))
+
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = _env_bool("DJANGO_DEBUG", True)
 
-# This PC's Wi-Fi addresses, so phones on the same network can open it:
-#   192.168.1.43 (Livebox Wi-Fi), 10.5.10.31 (the other Wi-Fi network).
-# If the PC gets a new IP, add it here or via DJANGO_ALLOWED_HOSTS (comma-separated).
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "192.168.1.43", "10.5.10.31"] + [
+# SECURITY WARNING: keep the secret key used in production secret!
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG:
+        raise RuntimeError("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is off.")
+    SECRET_KEY = "dev-only-insecure-key-do-not-use-in-production"
+
+# Extra hosts via DJANGO_ALLOWED_HOSTS (comma-separated). In DEBUG, this PC's LAN
+# addresses are added automatically so phones on the same network can connect.
+ALLOWED_HOSTS = ["localhost", "127.0.0.1"] + [
     h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()
 ]
+if DEBUG:
+    ALLOWED_HOSTS += _lan_addresses()
 
 
 # Application definition

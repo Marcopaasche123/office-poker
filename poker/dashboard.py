@@ -6,7 +6,7 @@ from django.db.models import Count, F, Sum
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .admin import hours_fmt, signed
+from .admin import minutes_fmt, signed
 from .models import Player, PokerSession, SessionEntry
 
 
@@ -15,7 +15,7 @@ def dashboard_callback(request, context):
     totals = entries.aggregate(money=Sum("buy_in_total"))
     sessions = PokerSession.objects.with_totals()
     session_count = sessions.count()
-    hours = sum((s.duration_hours or 0) for s in PokerSession.objects.only("duration_hours"))
+    minutes = PokerSession.objects.aggregate(m=Sum("duration_minutes"))["m"]
     unpaid = PokerSession.objects.filter(is_settled=False).count()
 
     # Leaderboard (lifetime net per player)
@@ -49,7 +49,7 @@ def dashboard_callback(request, context):
                 ),
                 s.get_game_display(),
                 s.player_count,
-                hours_fmt(s.duration_hours),
+                minutes_fmt(s.duration_minutes),
                 f"{s.total_in or 0:.2f}",
             ]
             for s in recent
@@ -83,12 +83,12 @@ def dashboard_callback(request, context):
         {
             "kpis": [
                 {"title": "Sessions played", "value": session_count, "sub": f"{unpaid} not settled yet"},
-                {"title": "Hours at the table", "value": hours_fmt(hours) if hours else "–", "sub": "across all sessions"},
+                {"title": "Hours at the table", "value": minutes_fmt(minutes) if minutes else "–", "sub": "across all sessions"},
                 {"title": "Money in play", "value": f"{totals['money'] or 0:.2f}", "sub": "total bought in, all time"},
                 {
                     "title": "Biggest single win",
                     "value": signed(biggest.net) if biggest and biggest.net > 0 else "–",
-                    "sub": f"{biggest.player} · {biggest.session.date:%d %b %Y}" if biggest and biggest.net > 0 else "no wins yet",
+                    "sub": f"{biggest.name} · {biggest.session.date:%d %b %Y}" if biggest and biggest.net > 0 else "no wins yet",
                 },
             ],
             "leaderboard": leaderboard,

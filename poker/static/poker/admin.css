@@ -60,3 +60,10 @@
 /* Keep numbers, names and hours on one line in list tables (the table scrolls sideways instead) */
 #result_list tbody :is(td, th),
 #result_list tbody :is(td, th) :is(strong, p) { white-space: nowrap; }
+
+/* Players & results table: give money, guest and time boxes room for their values */
+input[name^="entries-"][name$="-buy_in_total"],
+input[name^="entries-"][name$="-cash_out"] { width: 6.5rem; min-width: 6.5rem; }
+input[name^="entries-"][name$="-guest_name"] { width: 9rem; min-width: 9rem; }
+input[name^="entries-"][name$="-arrived_at"],
+input[name^="entries-"][name$="-left_at"] { width: 5.5rem; min-width: 5.5rem; }

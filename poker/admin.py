@@ -15,7 +15,7 @@ from django.db.models import (
     Sum,
     Value,
 )
-from django.db.models.functions import Cast, Coalesce, NullIf
+from django.db.models.functions import Cast, Coalesce, Concat, NullIf
 from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from unfold.admin import ModelAdmin, TabularInline
@@ -28,6 +28,7 @@ from unfold.contrib.filters.admin import (
 from unfold.decorators import display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
+from .forms import EasyTimesMixin
 from .models import Player, PokerSession, SessionEntry
 
 ZERO = Value(0, output_field=DecimalField(max_digits=10, decimal_places=2))
@@ -43,11 +44,11 @@ def signed(value, fmt="{:.2f}", suffix=""):
     return format_html('<span class="{}">{}{}{}</span>', cls, sign, fmt.format(value), suffix)
 
 
-def hours_fmt(hours):
-    if hours is None:
+def minutes_fmt(minutes):
+    if minutes is None:
         return "–"
-    total_minutes = round(float(hours) * 60)
-    return f"{total_minutes // 60}h {total_minutes % 60:02d}m"
+    minutes = int(minutes)
+    return f"{minutes // 60}h {minutes % 60:02d}m"
 
 
 # ---------------------------------------------------------------- Auth (restyled with Unfold)
@@ -78,9 +79,13 @@ class EntryMetricsMixin:
     def net_display(self, obj):
         return signed(obj.net) if obj.pk else "–"
 
-    @admin.display(description="Hours")
+    @admin.display(description="Time played")
     def hours_display(self, obj):
-        return hours_fmt(obj.hours) if obj.pk else "–"
+        return minutes_fmt(obj.minutes_played) if obj.pk else "–"
+
+    @admin.display(description="Player", ordering="player__name")
+    def name_display(self, obj):
+        return obj.name
 
     @admin.display(description="Per hour")
     def hourly_display(self, obj):
@@ -98,35 +103,47 @@ class EntryMetricsMixin:
 # ---------------------------------------------------------------- Sessions
 
 
-class SessionEntryInline(EntryMetricsMixin, TabularInline):
+class SessionEntryInline(EasyTimesMixin, EntryMetricsMixin, TabularInline):
     model = SessionEntry
     extra = 0
     tab = True
     show_title = False
-    verbose_name = "player"
+    verbose_name = "player or guest"
+
+    def get_formset(self, request, obj=None, **kwargs):
+        formset = super().get_formset(request, obj, **kwargs)
+        formset.form.base_fields["player"].label = "Player (regular)"
+        return formset
     verbose_name_plural = "Players & results"
     fields = (
         "player",
+        "guest_name",
         "buy_in_total",
         "rebuys",
         "cash_out",
-        "hours_played",
-        "finish_position",
+        "arrived_at",
+        "left_at",
+        "hours_display",
         "net_display",
         "hourly_display",
         "roi_display",
         "bb_display",
+        "finish_position",
     )
-    readonly_fields = ("net_display", "hourly_display", "roi_display", "bb_display")
+    readonly_fields = ("hours_display", "net_display", "hourly_display", "roi_display", "bb_display")
     autocomplete_fields = ("player",)
 
 
 def _top_entry(order):
-    return SessionEntry.objects.filter(session=OuterRef("pk")).annotate(n=ENTRY_NET).order_by(order)
+    return (
+        SessionEntry.objects.filter(session=OuterRef("pk"))
+        .annotate(n=ENTRY_NET, who=Coalesce("player__name", Concat("guest_name", Value(" (guest)"))))
+        .order_by(order)
+    )
 
 
 @admin.register(PokerSession)
-class PokerSessionAdmin(ModelAdmin):
+class PokerSessionAdmin(EasyTimesMixin, ModelAdmin):
     list_display = (
         "session_header",
         "format_label",
@@ -144,7 +161,7 @@ class PokerSessionAdmin(ModelAdmin):
         ("date", RangeDateFilter),
     )
     list_filter_submit = True
-    search_fields = ("location", "notes", "entries__player__name")
+    search_fields = ("location", "notes", "entries__player__name", "entries__guest_name")
     date_hierarchy = "date"
     autocomplete_fields = ("host",)
     inlines = [SessionEntryInline]
@@ -158,7 +175,7 @@ class PokerSessionAdmin(ModelAdmin):
             {
                 "fields": (
                     ("date", "location"),
-                    ("start_time", "end_time", "duration_hours"),
+                    ("start_time", "end_time", "duration_minutes"),
                     ("game", "format"),
                     ("default_buy_in", "big_blind", "host"),
                     "is_settled",
@@ -181,7 +198,7 @@ class PokerSessionAdmin(ModelAdmin):
             .with_totals()
             .select_related("host")
             .annotate(
-                _winner=Subquery(_top_entry("-n").values("player__name")[:1]),
+                _winner=Subquery(_top_entry("-n").values("who")[:1]),
                 _winner_net=Subquery(_top_entry("-n").values("n")[:1]),
             )
         )
@@ -217,9 +234,9 @@ class PokerSessionAdmin(ModelAdmin):
     def settled_label(self, obj):
         return "Settled" if obj.is_settled else "Unpaid"
 
-    @admin.display(description="Length", ordering="duration_hours")
+    @admin.display(description="Length", ordering="duration_minutes")
     def duration_display(self, obj):
-        return hours_fmt(obj.duration_hours)
+        return minutes_fmt(obj.duration_minutes)
 
     @admin.display(description="Players", ordering="player_count")
     def player_count(self, obj):
@@ -256,8 +273,8 @@ class PokerSessionAdmin(ModelAdmin):
         losers = [e for e in entries if e.net < 0]
         rated = [e for e in entries if e.hourly_rate is not None]
         stats = [
-            ("Length", hours_fmt(obj.duration_hours)),
-            ("Players", len(entries)),
+            ("Length", minutes_fmt(obj.duration_minutes)),
+            ("Players", f"{len(entries)}" + (f" ({sum(e.is_guest for e in entries)} guest)" if any(e.is_guest for e in entries) else "")),
             ("Total bought in", f"{total_in:.2f}"),
             ("Total cashed out", f"{total_out:.2f}"),
             ("Balance (should be 0)", signed(total_out - total_in)),
@@ -265,12 +282,12 @@ class PokerSessionAdmin(ModelAdmin):
             ("Average buy-in", f"{total_in / len(entries):.2f}"),
             ("Money that changed hands", f"{sum(e.net for e in winners):.2f}"),
             ("Winners / losers", f"{len(winners)} / {len(losers)}"),
-            ("Biggest winner", format_html("{}<br>{}", ranked[0].player, signed(ranked[0].net))),
-            ("Biggest loser", format_html("{}<br>{}", ranked[-1].player, signed(ranked[-1].net))),
+            ("Biggest winner", format_html("{}<br>{}", ranked[0].name, signed(ranked[0].net))),
+            ("Biggest loser", format_html("{}<br>{}", ranked[-1].name, signed(ranked[-1].net))),
         ]
         if rated:
             best = max(rated, key=lambda e: e.hourly_rate)
-            stats.append(("Best hourly rate", format_html("{}<br>{}", best.player, signed(best.hourly_rate, suffix="/h"))))
+            stats.append(("Best hourly rate", format_html("{}<br>{}", best.name, signed(best.hourly_rate, suffix="/h"))))
         return format_html(
             '<div class="poker-stats">{}</div>',
             format_html_join(
@@ -347,8 +364,7 @@ class PlayerAdmin(ModelAdmin):
     compressed_fields = True
 
     def get_queryset(self, request):
-        entry_hours = Coalesce("entries__hours_played", "entries__session__duration_hours")
-        timed = Q(entries__hours_played__isnull=False) | Q(entries__session__duration_hours__isnull=False)
+        timed = Q(entries__minutes_played__isnull=False)
         entry_net = F("entries__cash_out") - F("entries__buy_in_total")
         return (
             super()
@@ -356,7 +372,7 @@ class PlayerAdmin(ModelAdmin):
             .annotate(
                 _sessions=Count("entries", distinct=True),
                 _wins=Count("entries", filter=Q(entries__cash_out__gt=F("entries__buy_in_total"))),
-                _hours=Sum(entry_hours),
+                _minutes=Sum("entries__minutes_played"),
                 _total_in=Coalesce(Sum("entries__buy_in_total"), ZERO),
                 _total_out=Coalesce(Sum("entries__cash_out"), ZERO),
                 _timed_net=Sum(entry_net, filter=timed),
@@ -367,7 +383,7 @@ class PlayerAdmin(ModelAdmin):
             .annotate(
                 _net=F("_total_out") - F("_total_in"),
                 # Hourly only counts sessions where we know how long they played.
-                _hourly=_float("_timed_net") / NullIf(_float("_hours"), 0.0),
+                _hourly=_float("_timed_net") * 60.0 / NullIf(_float("_minutes"), 0.0),
                 _roi=_float(F("_total_out") - F("_total_in")) * 100.0 / NullIf(_float("_total_in"), 0.0),
                 _win_rate=_float("_wins") * 100.0 / NullIf(_float("_sessions"), 0.0),
             )
@@ -386,9 +402,9 @@ class PlayerAdmin(ModelAdmin):
     def sessions_played(self, obj):
         return obj._sessions
 
-    @admin.display(description="Hours", ordering="_hours")
+    @admin.display(description="Time played", ordering="_minutes")
     def hours_display(self, obj):
-        return hours_fmt(obj._hours)
+        return minutes_fmt(obj._minutes)
 
     @admin.display(description="Bought in", ordering="_total_in")
     def total_in_display(self, obj):
@@ -433,10 +449,10 @@ class PlayerAdmin(ModelAdmin):
 
 
 @admin.register(SessionEntry)
-class SessionEntryAdmin(EntryMetricsMixin, ModelAdmin):
+class SessionEntryAdmin(EasyTimesMixin, EntryMetricsMixin, ModelAdmin):
     list_display = (
         "session",
-        "player",
+        "name_display",
         "buy_in_total",
         "rebuys",
         "cash_out",
@@ -452,6 +468,6 @@ class SessionEntryAdmin(EntryMetricsMixin, ModelAdmin):
         ("session__date", RangeDateFilter),
     )
     list_filter_submit = True
-    search_fields = ("player__name", "session__location")
+    search_fields = ("player__name", "guest_name", "session__location")
     autocomplete_fields = ("player", "session")
     list_select_related = ("player", "session")

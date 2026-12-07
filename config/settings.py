@@ -165,7 +165,8 @@ UNFOLD = {
     "SITE_URL": "/admin/",
     "SHOW_VIEW_ON_SITE": False,
     "DASHBOARD_CALLBACK": "poker.dashboard.dashboard_callback",
-    "STYLES": [lambda request: static("poker/admin.css")],
+    # Bump ?v= whenever admin.css changes, so browsers (and phones) fetch the new file.
+    "STYLES": [lambda request: static("poker/admin.css") + "?v=2"],
     "COLORS": {
         # Poker-felt green
         "primary": {
@@ -196,7 +197,7 @@ UNFOLD = {
                         "link": reverse_lazy("admin:poker_pokersession_changelist"),
                     },
                     {
-                        "title": "Leaderboard",
+                        "title": "Players & leaderboard",
                         "icon": "leaderboard",
                         "link": reverse_lazy("admin:poker_player_changelist"),
                     },
@@ -204,6 +205,21 @@ UNFOLD = {
                         "title": "All results",
                         "icon": "receipt_long",
                         "link": reverse_lazy("admin:poker_sessionentry_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Quick add",
+                "items": [
+                    {
+                        "title": "New session",
+                        "icon": "add_circle",
+                        "link": reverse_lazy("admin:poker_pokersession_add"),
+                    },
+                    {
+                        "title": "Add a regular player",
+                        "icon": "person_add",
+                        "link": reverse_lazy("admin:poker_player_add"),
                     },
                 ],
             },

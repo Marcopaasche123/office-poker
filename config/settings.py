@@ -166,7 +166,7 @@ UNFOLD = {
     "SHOW_VIEW_ON_SITE": False,
     "DASHBOARD_CALLBACK": "poker.dashboard.dashboard_callback",
     # Bump ?v= whenever admin.css changes, so browsers (and phones) fetch the new file.
-    "STYLES": [lambda request: static("poker/admin.css") + "?v=2"],
+    "STYLES": [lambda request: static("poker/admin.css") + "?v=5"],
     "COLORS": {
         # Poker-felt green
         "primary": {

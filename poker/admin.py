@@ -188,7 +188,7 @@ class PokerSessionAdmin(EasyTimesMixin, ModelAdmin):
     def get_fieldsets(self, request, obj=None):
         fieldsets = tuple(super().get_fieldsets(request, obj))
         if obj and obj.entries.exists():
-            return (("Results summary", {"fields": ("summary",)}),) + fieldsets
+            return (("Session dashboard", {"fields": ("summary",)}),) + fieldsets
         return fieldsets
 
     def get_queryset(self, request):
@@ -266,33 +266,90 @@ class PokerSessionAdmin(EasyTimesMixin, ModelAdmin):
         entries = list(obj.entries.select_related("player", "session"))
         if not entries:
             return "–"
+        return format_html("{}{}", self._summary_kpis(obj, entries), self._chip_leaderboard(entries))
+
+    def _summary_kpis(self, obj, entries):
         total_in = sum(e.buy_in_total for e in entries)
         total_out = sum(e.cash_out for e in entries)
-        ranked = sorted(entries, key=lambda e: e.net, reverse=True)
+        guests = sum(e.is_guest for e in entries)
         winners = [e for e in entries if e.net > 0]
-        losers = [e for e in entries if e.net < 0]
-        rated = [e for e in entries if e.hourly_rate is not None]
-        stats = [
-            ("Length", minutes_fmt(obj.duration_minutes)),
-            ("Players", f"{len(entries)}" + (f" ({sum(e.is_guest for e in entries)} guest)" if any(e.is_guest for e in entries) else "")),
-            ("Total bought in", f"{total_in:.2f}"),
-            ("Total cashed out", f"{total_out:.2f}"),
-            ("Balance (should be 0)", signed(total_out - total_in)),
-            ("Rebuys", sum(e.rebuys for e in entries)),
-            ("Average buy-in", f"{total_in / len(entries):.2f}"),
-            ("Money that changed hands", f"{sum(e.net for e in winners):.2f}"),
-            ("Winners / losers", f"{len(winners)} / {len(losers)}"),
-            ("Biggest winner", format_html("{}<br>{}", ranked[0].name, signed(ranked[0].net))),
-            ("Biggest loser", format_html("{}<br>{}", ranked[-1].name, signed(ranked[-1].net))),
-        ]
-        if rated:
-            best = max(rated, key=lambda e: e.hourly_rate)
-            stats.append(("Best hourly rate", format_html("{}<br>{}", best.name, signed(best.hourly_rate, suffix="/h"))))
-        return format_html(
-            '<div class="poker-stats">{}</div>',
-            format_html_join(
-                "", '<div class="poker-stat"><div class="poker-stat-label">{}</div><div class="poker-stat-value">{}</div></div>', stats
+        balance = total_out - total_in
+        tiles = [
+            ("Pot", f"{total_in:.2f}", f"avg buy-in {total_in / len(entries):.2f}"),
+            ("Players", len(entries), f"{guests} guest" + ("s" if guests != 1 else "") if guests else "all regulars"),
+            ("Length", minutes_fmt(obj.duration_minutes), self._clock_range(obj)),
+            ("Rebuys", sum(e.rebuys for e in entries), f"{sum(1 for e in entries if e.rebuys)} players rebought"),
+            ("Changed hands", f"{sum(e.net for e in winners):.2f}", f"{len(winners)} up · {sum(1 for e in entries if e.net < 0)} down"),
+            (
+                "Balance",
+                format_html('<span class="num-pos">{}</span>', "✔ 0.00") if balance == 0 else signed(balance),
+                "chips out = money in" if balance == 0 else "chips out ≠ money in",
             ),
+        ]
+        return format_html(
+            '<div class="poker-kpi-strip">{}</div>',
+            format_html_join(
+                "",
+                '<div class="poker-stat"><div class="poker-stat-label">{}</div>'
+                '<div class="poker-stat-value">{}</div><div class="poker-stat-sub">{}</div></div>',
+                tiles,
+            ),
+        )
+
+    @staticmethod
+    def _clock_range(obj):
+        from .forms import format_time
+
+        if obj.start_time and obj.end_time:
+            return f"{format_time(obj.start_time)} → {format_time(obj.end_time)}"
+        return "times not noted"
+
+    def _chip_leaderboard(self, entries):
+        # Ranked by final chip count (what they cashed out), then by net result.
+        ranked = sorted(entries, key=lambda e: (e.cash_out, e.net), reverse=True)
+        total_chips = sum(e.cash_out for e in ranked) or 1
+        top_chips = ranked[0].cash_out or 1
+        medals = {1: "🥇", 2: "🥈", 3: "🥉"}
+        rows = []
+        for pos, e in enumerate(ranked, start=1):
+            share = e.cash_out / total_chips * 100
+            bar = float(e.cash_out / top_chips * 100)
+            name = (
+                format_html('{} <span class="poker-guest">guest</span>', e.guest_name)
+                if e.is_guest
+                else format_html("{}", e.player.name)
+            )
+            rows.append(
+                (
+                    "poker-podium" if pos <= 3 and e.cash_out > 0 else "",
+                    medals.get(pos, pos) if e.cash_out > 0 else pos,
+                    name,
+                    f"{e.cash_out:.2f}",
+                    f"{bar:.1f}",
+                    "is-bust" if e.cash_out == 0 else "",
+                    f"{share:.0f}%",
+                    f"{e.buy_in_total:.2f}" + (f" ({e.rebuys}×)" if e.rebuys else ""),
+                    signed(e.net),
+                    signed(e.hourly_rate, suffix="/h"),
+                    minutes_fmt(e.minutes_played),
+                )
+            )
+        body = format_html_join(
+            "",
+            '<tr class="{}"><td class="poker-rank">{}</td><td class="poker-name">{}</td>'
+            '<td class="poker-chips"><div class="poker-chip-cell"><strong>{}</strong>'
+            '<span class="poker-bar"><span style="width:{}%" class="{}"></span></span>'
+            '<span class="poker-share">{}</span></div></td>'
+            "<td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            rows,
+        )
+        return format_html(
+            '<div class="poker-board"><div class="poker-board-title">Chip leaderboard'
+            '<span>ranked by final chips</span></div>'
+            '<div class="poker-board-scroll"><table class="poker-board-table"><thead><tr>'
+            "<th>#</th><th>Player</th><th>Final chips</th><th>Bought in</th><th>Net</th>"
+            "<th>Per hour</th><th>Time</th></tr></thead><tbody>{}</tbody></table></div></div>",
+            body,
         )
 
     # -- actions

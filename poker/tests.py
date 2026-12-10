@@ -151,7 +151,14 @@ class AdminTests(TestCase):
         self.assertContains(resp, 'value="6pm"')
         self.assertContains(resp, 'value="10pm"')
         self.assertContains(resp, 'value="Pepe"')
-        self.assertContains(resp, "3 (1 guest)")  # players tile in the summary
+        self.assertContains(resp, "1 guest")  # players tile in the dashboard
+        self.assertContains(resp, "Chip leaderboard")
+        html = resp.content.decode()
+        board = html[html.index("Chip leaderboard"):]
+        # Ranked by final chips: Alice 60, Pepe 20, Bob 0 (bust)
+        self.assertLess(board.index("Alice"), board.index("Pepe"))
+        self.assertLess(board.index("Pepe"), board.index("Bob"))
+        self.assertIn("🥇", board)
 
     def test_leaderboard_excludes_guests_and_uses_minutes(self):
         resp = self.client.get(reverse("admin:poker_player_changelist"))
